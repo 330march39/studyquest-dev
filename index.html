@@ -1653,22 +1653,27 @@ html.global-bg-light .text-xs.font-bold.uppercase.tracking-wider {
             </div>
 
             <div id="study-page" class="page p-4">
-                <!-- ▼▼▼ 追加: 検索ボックス＆ポップアップ結果 ▼▼▼ -->
-    <div id="study-search-wrapper" class="relative z-30 mb-5">
-        <div class="flex items-center bg-white dark:bg-gray-800 rounded-full shadow-modern px-4 h-12 border border-gray-100 dark:border-gray-700 focus-within:ring-2 primary-ring transition-all">
-            <i data-lucide="search" class="w-5 h-5 text-gray-400 mr-2 flex-shrink-0"></i>
-            <input type="text" id="study-search-input" placeholder="教材を検索（タイトル・教科など）" autocomplete="off"
-                class="flex-grow bg-transparent border-none outline-none text-sm font-bold text-gray-800 dark:text-gray-200 placeholder-gray-400 min-w-0">
-            <button type="button" id="study-search-clear" class="hidden p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 ml-1 flex-shrink-0">
-                <i data-lucide="x-circle" class="w-5 h-5"></i>
-            </button>
-        </div>
+                <!-- ▼▼▼ 修正: 検索用バックドロップ（黒い半透明の膜） ▼▼▼ -->
+<div id="study-search-backdrop"
+    class="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-[45] opacity-0 pointer-events-none transition-opacity duration-200">
+</div>
 
-        <!-- 検索結果ポップアップ -->
-        <div id="study-search-results" class="hidden absolute left-0 right-0 top-full mt-2 bg-white dark:bg-gray-800 rounded-super shadow-2xl border border-gray-100 dark:border-gray-700 max-h-80 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700">
-        </div>
+<!-- ▼▼▼ 修正: 検索ボックス＆ポップアップ結果 ▼▼▼ -->
+<div id="study-search-wrapper" class="relative z-50 mb-5">
+    <div class="flex items-center bg-white dark:bg-gray-800 rounded-full shadow-modern px-4 h-12 border border-gray-100 dark:border-gray-700 focus-within:ring-2 primary-ring transition-all">
+        <i data-lucide="search" class="w-5 h-5 text-gray-400 mr-2 flex-shrink-0"></i>
+        <input type="text" id="study-search-input" placeholder="教材を検索（タイトル・教科など）" autocomplete="off"
+            class="flex-grow bg-transparent border-none outline-none text-sm font-bold text-gray-800 dark:text-gray-200 placeholder-gray-400 min-w-0">
+        <button type="button" id="study-search-clear" class="hidden p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 ml-1 flex-shrink-0">
+            <i data-lucide="x-circle" class="w-5 h-5"></i>
+        </button>
     </div>
-    <!-- ▲▲▲ 追加ここまで ▲▲▲ -->
+
+    <!-- 検索結果ポップアップ（ふわっと開閉するアニメーション付き） -->
+    <div id="study-search-results"
+        class="absolute left-0 right-0 top-full mt-2 bg-white dark:bg-gray-800 rounded-super shadow-2xl border border-gray-100 dark:border-gray-700 max-h-80 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700 opacity-0 -translate-y-2 scale-95 pointer-events-none transition-all duration-200 ease-out origin-top">
+    </div>
+</div>
                 <div class="mb-2">
                     <h2 class="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-2 ml-2">ピン留め</h2>
                     <div id="pinned-quizzes" class="grid grid-cols-1 gap-3"></div>
@@ -6209,27 +6214,30 @@ const showItemPopup = (item, type) => {
                         window.open(quiz.url, '_blank');
                     }
                 }
-                // ▼▼▼ 修正: ピン留め解除時に一覧ページも即座に更新する ▼▼▼
                 const pinBtn = e.target.closest('.pin-btn');
-                if (typeof updateStudySearchResults === 'function' && !document.getElementById('study-search-results')?.classList.contains('hidden')) {
-    updateStudySearchResults();
+if (pinBtn) {
+    const quizId = pinBtn.dataset.id;
+    state.pinnedQuizzes.includes(quizId)
+        ? state.pinnedQuizzes = state.pinnedQuizzes.filter(id => id !== quizId)
+        : state.pinnedQuizzes.push(quizId);
+    saveState();
+
+    // 教材ページ（親元）を更新
+    renderEngine.pages['study-page']();
+
+    // ピン留め一覧ページが開いているなら更新
+    if (document.getElementById('pinned-list-screen').classList.contains('active')) {
+        renderPinnedListPageContent();
+    }
+
+    // ★追加: 検索結果ポップアップが開いているなら、即座にアイコンを再描画
+    const searchResults = document.getElementById('study-search-results');
+    if (typeof window.updateStudySearchResults === 'function' && searchResults && searchResults.classList.contains('opacity-100')) {
+        window.updateStudySearchResults();
+    }
+
+    lucide.createIcons();
 }
-                if(pinBtn) {
-                    const quizId = pinBtn.dataset.id;
-                    state.pinnedQuizzes.includes(quizId) ? state.pinnedQuizzes = state.pinnedQuizzes.filter(id => id !== quizId) : state.pinnedQuizzes.push(quizId);
-                    saveState(); 
-                    
-                    // 教材ページ（親元）を更新
-                    renderEngine.pages['study-page'](); 
-                    
-                    // ★追加: ピン留め一覧ページが開いているなら、そこも即座に再描画
-                    if (document.getElementById('pinned-list-screen').classList.contains('active')) {
-                        renderPinnedListPageContent();
-                    }
-                    
-                    lucide.createIcons();
-                }
-                // ▲▲▲ 修正ここまで ▲▲▲
                 
                 const filterBtn = e.target.closest('.filter-btn');
                 if(filterBtn) {
@@ -10518,25 +10526,45 @@ window.addEventListener('online', () => {
 
                 checkUserRegistration();
 
-                // ▼▼▼ 追加: 教材検索機能の初期化 ▼▼▼
-const searchWrapper = document.getElementById('study-search-wrapper');
+                // ▼▼▼ 修正: 教材検索機能の初期化（黒膜＆ふわっとアニメーション対応） ▼▼▼
+const searchBackdrop = document.getElementById('study-search-backdrop');
 const searchInput = document.getElementById('study-search-input');
 const searchClearBtn = document.getElementById('study-search-clear');
 const searchResultsEl = document.getElementById('study-search-results');
 
-const updateStudySearchResults = () => {
+// 検索結果を「ふわっと表示」する関数
+const openStudySearchResults = () => {
+    if (!searchResultsEl || !searchBackdrop) return;
+    searchBackdrop.classList.remove('opacity-0', 'pointer-events-none');
+    searchBackdrop.classList.add('opacity-100', 'pointer-events-auto');
+
+    searchResultsEl.classList.remove('opacity-0', '-translate-y-2', 'scale-95', 'pointer-events-none');
+    searchResultsEl.classList.add('opacity-100', 'translate-y-0', 'scale-100', 'pointer-events-auto');
+};
+
+// 検索結果を「ふわっと閉じる」関数
+const closeStudySearchResults = () => {
+    if (!searchResultsEl || !searchBackdrop) return;
+    searchBackdrop.classList.remove('opacity-100', 'pointer-events-auto');
+    searchBackdrop.classList.add('opacity-0', 'pointer-events-none');
+
+    searchResultsEl.classList.remove('opacity-100', 'translate-y-0', 'scale-100', 'pointer-events-auto');
+    searchResultsEl.classList.add('opacity-0', '-translate-y-2', 'scale-95', 'pointer-events-none');
+};
+
+// 検索結果を更新する関数（ピン留め処理からも呼べるように window に登録）
+window.updateStudySearchResults = () => {
     if (!searchInput || !searchResultsEl) return;
     const keyword = searchInput.value.trim().toLowerCase();
 
     if (!keyword) {
-        searchResultsEl.classList.add('hidden');
+        closeStudySearchResults();
         if (searchClearBtn) searchClearBtn.classList.add('hidden');
         return;
     }
 
     if (searchClearBtn) searchClearBtn.classList.remove('hidden');
 
-    // タイトル・教科・ジャンルから部分一致で検索
     const matches = initialData.quizzes.filter(q =>
         q.title.toLowerCase().includes(keyword) ||
         q.subject.toLowerCase().includes(keyword) ||
@@ -10551,45 +10579,41 @@ const updateStudySearchResults = () => {
             </div>
         `;
     } else {
-        // 既存の createQuizCard を使うのでクリック・ピン留めがそのまま動く
         searchResultsEl.innerHTML = matches.map(q =>
             createQuizCard(q, state.pinnedQuizzes.includes(q.id))
         ).join('');
     }
 
-    searchResultsEl.classList.remove('hidden');
     lucide.createIcons({ root: searchResultsEl });
+    openStudySearchResults();
 };
 
 if (searchInput) {
-    // 入力するたびにリアルタイム検索
-    searchInput.addEventListener('input', updateStudySearchResults);
-
-    // すでに文字が入っている状態で再フォーカスしたらポップアップを再表示
+    searchInput.addEventListener('input', window.updateStudySearchResults);
     searchInput.addEventListener('focus', () => {
         if (searchInput.value.trim()) {
-            updateStudySearchResults();
+            window.updateStudySearchResults();
         }
     });
 }
 
 if (searchClearBtn) {
-    // ×ボタンでクリア
     searchClearBtn.addEventListener('click', () => {
         searchInput.value = '';
-        updateStudySearchResults();
+        window.updateStudySearchResults();
         searchInput.focus();
     });
 }
 
-// 検索ボックスと結果ポップアップの外をタップしたら閉じる
-document.addEventListener('click', (e) => {
-    if (searchWrapper && !searchWrapper.contains(e.target)) {
-        searchResultsEl.classList.add('hidden');
-    }
-});
-// ▲▲▲ 追加ここまで ▲▲▲
-                
+// 黒い半透明の膜（余白）をタップしたら閉じる
+if (searchBackdrop) {
+    searchBackdrop.addEventListener('click', () => {
+        closeStudySearchResults();
+        if (searchInput) searchInput.blur(); // キーボードも閉じる
+    });
+}
+// ▲▲▲ 修正ここまで ▲▲▲
+
                 // ▼▼▼ 変更（initの最後にlucideを1回実行） ▼▼▼
                 lucide.createIcons();
                 
