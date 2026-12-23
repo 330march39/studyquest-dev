@@ -10248,6 +10248,16 @@ const checkQuestResume = () => {
 
                 // 起動処理を邪魔しないよう、裏でチェックを実行
                 checkHtmlUpdate();
+                // ★追加: オフラインからオンラインに復帰したときのアップデート確認
+window.addEventListener('online', () => {
+    showToast('オンラインに復帰しました', 'success');
+    checkHtmlUpdate();
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistration().then(reg => {
+            if (reg) reg.update();
+        });
+    }
+});
                 // ==========================================
                 // ▲▲▲ 修正ここまで ▲▲▲
                 // ==========================================
@@ -10478,6 +10488,12 @@ const checkQuestResume = () => {
                 } catch (error) {
                     // ▼▼▼ 追加: 起動時に致命的なエラーが起きた場合の強制復帰ロジック ▼▼▼
                     console.error("起動処理中に致命的なエラーが発生しました:", error);
+
+                // ★追加: オフライン中にキャッシュとSWを消すと二度と開けなくなるため中断
+    if (!navigator.onLine) {
+        console.warn("オフライン中のため、キャッシュ削除による復旧をスキップします");
+        return;
+    }
                     
                     // エラーの内容をローカルストレージに記録（無限ループ防止用）
                     const crashCount = parseInt(localStorage.getItem('SQ_CrashCount') || '0', 10);
