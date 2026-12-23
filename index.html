@@ -1653,13 +1653,13 @@ html.global-bg-light .text-xs.font-bold.uppercase.tracking-wider {
             </div>
 
             <div id="study-page" class="page p-4">
-                <!-- ▼▼▼ 修正: 検索用バックドロップ（黒い半透明の膜） ▼▼▼ -->
+<!-- ▼▼▼ 修正: 検索用バックドロップ（ヘッダー・タブバーの下、教材の上） ▼▼▼ -->
 <div id="study-search-backdrop"
-    class="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-[45] opacity-0 pointer-events-none transition-opacity duration-200">
+    class="fixed top-0 bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg bg-black/50 backdrop-blur-[2px] z-20 opacity-0 pointer-events-none touch-none transition-opacity duration-200">
 </div>
 
 <!-- ▼▼▼ 修正: 検索ボックス＆ポップアップ結果 ▼▼▼ -->
-<div id="study-search-wrapper" class="relative z-50 mb-5">
+<div id="study-search-wrapper" class="relative z-[25] mb-5">
     <div class="flex items-center bg-white dark:bg-gray-800 rounded-full shadow-modern px-4 h-12 border border-gray-100 dark:border-gray-700 focus-within:ring-2 primary-ring transition-all">
         <i data-lucide="search" class="w-5 h-5 text-gray-400 mr-2 flex-shrink-0"></i>
         <input type="text" id="study-search-input" placeholder="教材を検索（タイトル・教科など）" autocomplete="off"
@@ -1669,9 +1669,9 @@ html.global-bg-light .text-xs.font-bold.uppercase.tracking-wider {
         </button>
     </div>
 
-    <!-- 検索結果ポップアップ（ふわっと開閉するアニメーション付き） -->
+    <!-- 検索結果ポップアップ（スクロールが外に漏れない設定を追加） -->
     <div id="study-search-results"
-        class="absolute left-0 right-0 top-full mt-2 bg-white dark:bg-gray-800 rounded-super shadow-2xl border border-gray-100 dark:border-gray-700 max-h-80 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700 opacity-0 -translate-y-2 scale-95 pointer-events-none transition-all duration-200 ease-out origin-top">
+        class="absolute left-0 right-0 top-full mt-2 bg-white dark:bg-gray-800 rounded-super shadow-2xl border border-gray-100 dark:border-gray-700 max-h-80 overflow-y-auto overscroll-contain touch-pan-y divide-y divide-gray-100 dark:divide-gray-700 opacity-0 -translate-y-2 scale-95 pointer-events-none transition-all duration-200 ease-out origin-top">
     </div>
 </div>
                 <div class="mb-2">
@@ -6851,8 +6851,14 @@ $$('.tab-btn').forEach(btn => btn.addEventListener('click', e => {
     const targetBtn = e.currentTarget;
     const nextPageId = targetBtn.dataset.page;
     const activePage = document.querySelector('.page.active');
-    const mainContainer = document.querySelector('main'); // スクロール領域を取得
-    
+    const mainContainer = document.querySelector('main');
+
+    // ★追加: 教材タブで他のタブへ移動（または再タップ）した時に黒い膜を閉じてスクロールロック解除
+    if (activePage && activePage.id === 'study-page' && typeof window.closeStudySearchResults === 'function') {
+        window.closeStudySearchResults();
+        document.getElementById('study-search-input')?.blur();
+    }
+
     // 同じタブをタップした場合は一番上へ戻る
     if (activePage && activePage.id === nextPageId) {
         if (mainContainer) {
@@ -10532,9 +10538,12 @@ const searchInput = document.getElementById('study-search-input');
 const searchClearBtn = document.getElementById('study-search-clear');
 const searchResultsEl = document.getElementById('study-search-results');
 
-// 検索結果を「ふわっと表示」する関数
+// 検索結果を「ふわっと表示」＋ 後ろのページをスクロール不可にする
 const openStudySearchResults = () => {
     if (!searchResultsEl || !searchBackdrop) return;
+    const mainEl = document.querySelector('main');
+    if (mainEl) mainEl.style.overflowY = 'hidden';
+
     searchBackdrop.classList.remove('opacity-0', 'pointer-events-none');
     searchBackdrop.classList.add('opacity-100', 'pointer-events-auto');
 
@@ -10542,9 +10551,12 @@ const openStudySearchResults = () => {
     searchResultsEl.classList.add('opacity-100', 'translate-y-0', 'scale-100', 'pointer-events-auto');
 };
 
-// 検索結果を「ふわっと閉じる」関数
-const closeStudySearchResults = () => {
+// 検索結果を「ふわっと閉じる」＋ 後ろのページのスクロールを復元する
+window.closeStudySearchResults = () => {
     if (!searchResultsEl || !searchBackdrop) return;
+    const mainEl = document.querySelector('main');
+    if (mainEl) mainEl.style.overflowY = '';
+
     searchBackdrop.classList.remove('opacity-100', 'pointer-events-auto');
     searchBackdrop.classList.add('opacity-0', 'pointer-events-none');
 
@@ -10552,13 +10564,13 @@ const closeStudySearchResults = () => {
     searchResultsEl.classList.add('opacity-0', '-translate-y-2', 'scale-95', 'pointer-events-none');
 };
 
-// 検索結果を更新する関数（ピン留め処理からも呼べるように window に登録）
+// 検索結果を更新する関数
 window.updateStudySearchResults = () => {
     if (!searchInput || !searchResultsEl) return;
     const keyword = searchInput.value.trim().toLowerCase();
 
     if (!keyword) {
-        closeStudySearchResults();
+        window.closeStudySearchResults();
         if (searchClearBtn) searchClearBtn.classList.add('hidden');
         return;
     }
@@ -10605,14 +10617,26 @@ if (searchClearBtn) {
     });
 }
 
-// 黒い半透明の膜（余白）をタップしたら閉じる
 if (searchBackdrop) {
+    // 黒い膜をタップしたら閉じる
     searchBackdrop.addEventListener('click', () => {
-        closeStudySearchResults();
-        if (searchInput) searchInput.blur(); // キーボードも閉じる
+        window.closeStudySearchResults();
+        if (searchInput) searchInput.blur();
     });
+    // 黒い膜の上でのスワイプで画面が動くのを防ぐ（iOS対策）
+    searchBackdrop.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+    }, { passive: false });
 }
-// ▲▲▲ 修正ここまで ▲▲▲
+
+if (searchResultsEl) {
+    // 検索結果が少なくてスクロール不要な時に、後ろへ引っ張られるのを防ぐ（iOS対策）
+    searchResultsEl.addEventListener('touchmove', (e) => {
+        if (searchResultsEl.scrollHeight <= searchResultsEl.clientHeight) {
+            e.preventDefault();
+        }
+    }, { passive: false });
+}
 
                 // ▼▼▼ 変更（initの最後にlucideを1回実行） ▼▼▼
                 lucide.createIcons();
