@@ -6,39 +6,57 @@ let questTimerTimeout = null; // クエスト専用のタイマー
 // 全通知共通のタグ名
 const NOTIFICATION_TAG = 'study-quest-notification';
 
-// ★修正: キャッシュの名前（バージョンを上げて新しい仕組みを適用させます）
-const CACHE_NAME = 'study-quest-cache-v3';
+// ★修正: バージョンを v4 に上げて新しいSWを確実に適用
+const CACHE_NAME = 'study-quest-cache-v4';
 
-// ★追加: アプリがオフラインで動くために「絶対に保存しておくべきファイル」のリスト
-// ※「index.html」の部分は、実際のあなたのHTMLファイル名に合わせてください。
+// ★修正: オフライン起動に必須のファイル（フォント・外部CDNを追加）
 const urlsToCache = [
   './',
-  './index.html', 
+  './index.html',
   './manifest.json',
   './SQ_logo.png',
   './SQ_logo2.png',
   './SQ_logo3.png',
   './SQ_logo4.png',
   './SQ_logo5.png',
-  './coin.png'
+  './coin.png',
+  './LINESeedJP_OTF_Rg.woff2',
+  './LINESeedJP_OTF_Bd.woff2',
+  'https://cdn.tailwindcss.com',
+  'https://unpkg.com/lucide@latest',
+  'https://cdn.jsdelivr.net/npm/chart.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js',
+  'https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js'
 ];
+
+// ★追加: 1つ失敗しても全体が止まらない＆外部CDN(no-cors)対応のキャッシュ関数
+const precacheUrl = async (cache, url) => {
+  try {
+    const isExternal = url.startsWith('http');
+    const req = isExternal ? new Request(url, { mode: 'no-cors' }) : new Request(url);
+    const res = await fetch(req);
+    if (res && (res.status === 200 || res.type === 'opaque')) {
+      await cache.put(url, res);
+    }
+  } catch (err) {
+    console.warn('事前キャッシュをスキップ:', url, err);
+  }
+};
 
 self.addEventListener('install', event => {
   console.log('SW: インストール');
-  // ★追加: インストールされた瞬間に、必要なファイルを強制的にダウンロードして保存する
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => {
-        console.log('必要なファイルを事前にキャッシュします');
-        return cache.addAll(urlsToCache);
-      })
+    caches.open(CACHE_NAME).then(cache => {
+      console.log('必要なファイルを事前にキャッシュします');
+      // ★修正: cache.addAll ではなく個別に保存する
+      return Promise.allSettled(urlsToCache.map(url => precacheUrl(cache, url)));
+    })
   );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', event => {
   console.log('SW: 有効化');
-  // 古いキャッシュが残っていたら削除して常にクリーンにする
   event.waitUntil(
     caches.keys().then(cacheNames => {
       return Promise.all(
@@ -108,7 +126,7 @@ self.addEventListener('message', event => {
   } else if (command === 'showQuestNotification') {
     const { title, body } = event.data;
     event.waitUntil(
-      self.registration.showNotification(title, { 
+      self.registration.showNotification(title, {
         body: body,
         tag: NOTIFICATION_TAG,
         icon: 'https://placehold.co/180x180/4f46e5/ffffff?text=Q',
@@ -122,12 +140,13 @@ self.addEventListener('message', event => {
 // オフライン・キャッシュ管理機能（完全Cache First ＋ 更新チェック対応版）
 // =========================================================
 self.addEventListener('fetch', event => {
-  if (!event.request.url.startsWith('http')) {
+  // http(s)以外・GET以外はスルー
+  if (!event.request.url.startsWith('http') || event.request.method !== 'GET') {
     return;
   }
 
-  // ★追加: アップデート確認用の通信（?t=... がついているもの）はキャッシュせず直接ネットへ通す
-  if (event.request.url.includes('?t=')) {
+  // アップデート確認用の通信（?t=... や no-store）はキャッシュせず直接ネットへ通す
+  if (event.request.url.includes('?t=') || event.request.cache === 'no-store') {
     event.respondWith(fetch(event.request));
     return;
   }
@@ -135,20 +154,18 @@ self.addEventListener('fetch', event => {
   // ① HTMLファイル（UI画面）へのアクセスの場合
   if (event.request.mode === 'navigate' || (event.request.headers.get('accept') && event.request.headers.get('accept').includes('text/html'))) {
     event.respondWith(
-      caches.match(event.request).then(async cachedResponse => {
-        // ★修正: キャッシュがあれば、裏で通信せず【即座にキャッシュだけを返す】
-        // （ここで勝手にキャッシュを上書きしないことで、アプリ側の差分チェックが正しく動くようになります）
+      caches.match(event.request, { ignoreSearch: true }).then(async cachedResponse => {
         if (cachedResponse) {
           return cachedResponse;
         }
 
-        // URL末尾の違い（'/' と './index.html'）でヒットしなかった場合の保険
+        // URL末尾の違い（'/' と './index.html'）の保険
         const fallbackCache = await caches.match('./index.html') || await caches.match('./');
         if (fallbackCache) {
           return fallbackCache;
         }
 
-        // キャッシュが全くない時（初回起動時・またはアップデートボタンを押してキャッシュ削除した直後）のみネットから取得して保存
+        // キャッシュが全くない時のみネットから取得して保存
         return fetch(event.request).then(networkResponse => {
           if (networkResponse && networkResponse.status === 200) {
             const responseToCache = networkResponse.clone();
@@ -165,11 +182,14 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // ② 画像やその他のファイルは「キャッシュ優先 (Cache First)」
+  // ② 画像・JS・CSS・外部CDNは「キャッシュ優先 (Cache First)」
   event.respondWith(
     caches.match(event.request).then(response => {
-      return response || fetch(event.request).then(fetchRes => {
-        if (fetchRes && fetchRes.status === 200) {
+      if (response) return response;
+
+      return fetch(event.request).then(fetchRes => {
+        // ★修正: 外部CDNの opaque レスポンス (status === 0) もキャッシュ対象に含める
+        if (fetchRes && (fetchRes.status === 200 || fetchRes.type === 'opaque')) {
           const responseToCache = fetchRes.clone();
           caches.open(CACHE_NAME).then(cache => {
             cache.put(event.request, responseToCache);
@@ -177,39 +197,34 @@ self.addEventListener('fetch', event => {
         }
         return fetchRes;
       }).catch(() => {
-         console.log('オフラインのため取得スキップ:', event.request.url);
-         return new Response(null, { status: 503, statusText: 'Offline' });
+        console.log('オフラインのため取得スキップ:', event.request.url);
+        return new Response(null, { status: 503, statusText: 'Offline' });
       });
     })
   );
 });
+
 // =========================================================
-// ▼▼▼ 追加: 通知をタップしたときの処理（別のPWAが開くのを防ぐ） ▼▼▼
+// 通知をタップしたときの処理
 // =========================================================
 self.addEventListener('notificationclick', function(event) {
   event.notification.close();
 
-  // ★重要: アプリのURLパスを正確に指定します。
-  // './index.html' とすることで、現在のsw.jsと同じ階層のindex.htmlを開きます。
   const targetUrl = new URL('./index.html', self.location.href).href;
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(windowClients) {
-      // すでにアプリの画面が開いていれば、そこにフォーカスを合わせる
       for (let i = 0; i < windowClients.length; i++) {
         let client = windowClients[i];
-        // URLがこのアプリのものかチェック
         if (client.url === targetUrl || client.url === new URL('./', self.location.href).href) {
           if ('focus' in client) {
             return client.focus();
           }
         }
       }
-      // まだ開いていなければ新しくウィンドウを開く
       if (clients.openWindow) {
         return clients.openWindow(targetUrl);
       }
     })
   );
 });
-// ▲▲▲ 追加ここまで ▲▲▲
