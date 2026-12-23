@@ -4672,7 +4672,7 @@ const controlScreenOrientation = async (mode) => {
                                 <div class="banner-item cursor-pointer img-loading" data-link="${b.link || ''}">
                                     <img src="${imgUrl}" alt="banner" class="w-full h-full object-cover opacity-0 transition-opacity duration-300"
                                         onload="this.classList.remove('opacity-0'); this.parentElement.classList.remove('img-loading');" 
-                                        onerror="this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
+                                        onerror="if(!this.dataset.retrySrc) this.dataset.retrySrc=this.src; this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
                                 </div>
                                 `;
                             }).join('');
@@ -8199,7 +8199,7 @@ function renderBreakIcons() {
                     <div class="break-app-icon img-loading overflow-hidden relative bg-transparent">
                         <img src="${icon.thumbnail}" alt="${icon.name}" class="absolute inset-0 w-full h-full object-cover opacity-0 transition-opacity duration-300"
                             onload="this.classList.remove('opacity-0'); this.parentElement.classList.remove('img-loading');"
-                            onerror="this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
+                            onerror="if(!this.dataset.retrySrc) this.dataset.retrySrc=this.src; this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
                     </div>`;
             } else {
                 // 画像がない場合
@@ -8384,7 +8384,7 @@ const breakSettingsPage = new SubPage('break-settings-screen', {
                         <div class="w-[72px] h-[72px] rounded-2xl shadow-md overflow-hidden bg-transparent transition-transform active:scale-95 relative flex items-center justify-center img-loading">
                             <img src="${icon.thumbnail}" alt="${icon.name}" class="absolute inset-0 w-full h-full object-cover opacity-0 transition-opacity duration-300"
                                 onload="this.classList.remove('opacity-0'); this.parentElement.classList.remove('img-loading');"
-                                onerror="this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
+                                onerror="if(!this.dataset.retrySrc) this.dataset.retrySrc=this.src; this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
                         </div>
                     `;
                 } else {
@@ -10248,9 +10248,44 @@ const checkQuestResume = () => {
 
                 // 起動処理を邪魔しないよう、裏でチェックを実行
                 checkHtmlUpdate();
-                // ★追加: オフラインからオンラインに復帰したときのアップデート確認
+// ★追加: 読み込み失敗した画像をすべて再読み込みする関数
+const retryFailedImages = () => {
+    // 1. 「画像なしアイコン(.img-error)」になっている要素をすべて取得
+    document.querySelectorAll('.img-error').forEach(wrapper => {
+        const img = wrapper.querySelector('img');
+        if (!img || !img.dataset.retrySrc) return;
+
+        // ローディング表示に戻す
+        wrapper.classList.remove('img-error');
+        wrapper.classList.add('img-loading');
+        img.classList.add('opacity-0');
+
+        // 再度失敗したとき用のハンドラを付け直す
+        img.onerror = function() {
+            this.onerror = null;
+            wrapper.classList.remove('img-loading');
+            wrapper.classList.add('img-error');
+            this.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+            this.classList.remove('opacity-0');
+        };
+
+        // 記憶しておいた元のURLをセットして読み込み再開
+        img.src = img.dataset.retrySrc;
+    });
+
+    // 2. 壁紙（背景画像）もオフラインで消えていた場合に備えて再適用
+    updateAppearance();
+    updateBackgrounds();
+};
+
+// オンラインに復帰したときの処理
 window.addEventListener('online', () => {
     showToast('オンラインに復帰しました', 'success');
+    
+    // ★追加: 画像と壁紙の読み込みを再開
+    retryFailedImages();
+
+    // アップデート確認を実行
     checkHtmlUpdate();
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.getRegistration().then(reg => {
@@ -10678,7 +10713,7 @@ const renderStatusPageContent = () => {
                 <div class="w-full h-full img-loading relative rounded-3xl overflow-hidden">
                     <img src="${item.url}" class="absolute inset-0 w-full h-full object-cover opacity-0 transition-opacity duration-300"
                          onload="this.classList.remove('opacity-0'); this.parentElement.classList.remove('img-loading');"
-                         onerror="this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
+                         onerror="if(!this.dataset.retrySrc) this.dataset.retrySrc=this.src; this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
                 </div>`;
             } else {
                 iconHTML = `<div class="w-full h-full bg-gray-500 rounded-3xl"></div>`;
@@ -10693,7 +10728,7 @@ const renderStatusPageContent = () => {
                 <div class="w-full h-full img-loading relative rounded-3xl overflow-hidden">
                     <img src="${imgUrl}" class="absolute inset-0 w-full h-full object-cover opacity-0 transition-opacity duration-300"
                          onload="this.classList.remove('opacity-0'); this.parentElement.classList.remove('img-loading');"
-                         onerror="this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
+                         onerror="if(!this.dataset.retrySrc) this.dataset.retrySrc=this.src; this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
                 </div>`;
             } else {
                 iconHTML = `<i data-lucide="${item.icon || 'gamepad-2'}" class="w-10 h-10 text-indigo-500"></i>`;
@@ -10922,7 +10957,7 @@ const openItemDetailScreen = (id, type) => {
                 <div class="w-full h-full img-loading relative">
                     <img src="${itemData.url}" class="absolute inset-0 w-full h-full object-cover opacity-0 transition-opacity duration-300"
                          onload="this.classList.remove('opacity-0'); this.parentElement.classList.remove('img-loading');"
-                         onerror="this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
+                         onerror="if(!this.dataset.retrySrc) this.dataset.retrySrc=this.src; this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
                 </div>`;
         } else {
             iconContainer.innerHTML = `<div class="w-full h-full bg-gray-500"></div>`;
@@ -10938,7 +10973,7 @@ const openItemDetailScreen = (id, type) => {
                 <div class="w-full h-full img-loading relative">
                     <img src="${itemData.thumbnail}" alt="${itemData.name}" class="absolute inset-0 w-full h-full object-cover opacity-0 transition-opacity duration-300"
                          onload="this.classList.remove('opacity-0'); this.parentElement.classList.remove('img-loading');"
-                         onerror="this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
+                         onerror="if(!this.dataset.retrySrc) this.dataset.retrySrc=this.src; this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
                 </div>`;
         } else {
             // 従来通りのアイコン表示
@@ -11971,7 +12006,7 @@ const renderGamePreviews = (game) => {
                 <div class="w-full h-full img-loading relative">
                     <img src="${url}" alt="preview" class="absolute inset-0 w-full h-full object-cover opacity-0 transition-opacity duration-300"
                          onload="this.classList.remove('opacity-0'); this.parentElement.classList.remove('img-loading');"
-                         onerror="this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
+                         onerror="if(!this.dataset.retrySrc) this.dataset.retrySrc=this.src; this.onerror=null; this.parentElement.classList.remove('img-loading'); this.parentElement.classList.add('img-error'); this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; this.classList.remove('opacity-0');">
                 </div>`;
         }
         container.appendChild(item);
