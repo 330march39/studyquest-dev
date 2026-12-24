@@ -1660,7 +1660,7 @@ html.global-bg-light .text-xs.font-bold.uppercase.tracking-wider {
 
 <!-- ▼▼▼ 修正: 検索ボックス＆ポップアップ結果 ▼▼▼ -->
 <div id="study-search-wrapper" class="relative z-[25] mb-5">
-    <div class="flex items-center bg-white dark:bg-gray-800 rounded-full shadow-modern px-4 h-12 border border-gray-100 dark:border-gray-700 focus-within:ring-2 primary-ring transition-all">
+    <div class="flex items-center bg-white dark:bg-gray-800 rounded-full shadow-modern px-4 h-12 border border-gray-100 dark:border-gray-700 transition-all">
         <i data-lucide="search" class="w-5 h-5 text-gray-400 mr-2 flex-shrink-0"></i>
         <input type="text" id="study-search-input" placeholder="教材を検索（タイトル・教科など）" autocomplete="off"
             class="flex-grow bg-transparent border-none outline-none text-sm font-bold text-gray-800 dark:text-gray-200 placeholder-gray-400 min-w-0">
@@ -2378,11 +2378,11 @@ html.global-bg-light .text-xs.font-bold.uppercase.tracking-wider {
     <div id="mini-timer-container" class="fixed w-max pointer-events-none flex justify-center" style="top: 80px; right: 16px;">
         <!-- ウィジェット風のモダンな角丸カード -->
         <div id="mini-timer-bar" class="group relative flex items-center gap-4 pl-4 pr-4 py-2.5 rounded-2xl cursor-pointer select-none
-                    bg-white/90 dark:bg-gray-800/90 backdrop-blur-xl
-                    border border-gray-200/50 dark:border-gray-700/50
-                    shadow-[0_8px_20px_-4px_rgba(0,0,0,0.15)]
-                    dark:shadow-[0_8px_20px_-4px_rgba(0,0,0,0.5)]
-                    transition-all duration-200 pointer-events-auto overflow-hidden touch-none">
+            bg-white/90 dark:bg-gray-800/90 backdrop-blur-xl
+            border border-gray-200/50 dark:border-gray-700/50
+            shadow-[0_8px_20px_-4px_rgba(0,0,0,0.15)]
+            dark:shadow-[0_8px_20px_-4px_rgba(0,0,0,0.5)]
+            transition-all duration-200 overflow-hidden touch-none">
             
             <!-- JSで1秒ごとに秒数と同期して鼓動するドット -->
             <div class="relative flex items-center justify-center w-3 h-3 flex-shrink-0">
@@ -6965,6 +6965,7 @@ $$('.tab-btn').forEach(btn => btn.addEventListener('click', e => {
 
             if (miniTimerBar && miniTimerContainer && trashArea) {
                 const handleDragStart = (e) => {
+                    if (!miniTimerContainer.classList.contains('visible')) return; // ★追加
                     if (e.type === 'touchstart') {
                         const touch = e.changedTouches[0];
                         miniTimerState.touchId = touch.identifier;
