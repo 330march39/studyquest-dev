@@ -3593,7 +3593,7 @@ html.global-bg-light .text-xs.font-bold.uppercase.tracking-wider {
             };
             // ▲▲▲ 追加ここまで ▲▲▲
             // ▼▼▼ 追加: 外部ウィンドウを管理する変数 ▼▼▼
-            let externalWindow = null;
+            let externalWindows = [];
 
             const $ = (s) => document.querySelector(s);
             const $$ = (s) => document.querySelectorAll(s);
@@ -6807,12 +6807,14 @@ if (pinBtn) {
                         }
                         
                         if (btn.dataset.openMode === 'external') {
-                            // ▼▼▼ 修正: 開いたウィンドウの参照を保存する ▼▼▼
-                            externalWindow = window.open(btn.dataset.url, '_blank');
-                        } else {
-                            // 従来通りアプリ内 (iframe) で開く (強制クローズ可能)
-                            openIframe(btn.dataset.url);
-                        }
+    // 固定名 'SQ_BreakWindow' を指定して、タブが増えすぎるのを防ぐ
+    const win = window.open(btn.dataset.url, 'SQ_BreakWindow');
+    if (win) {
+        externalWindows.push(win);
+    }
+} else {
+    openIframe(btn.dataset.url);
+}
                         
                     }
                 });
@@ -8190,22 +8192,28 @@ $$('.tab-btn').forEach(btn => btn.addEventListener('click', e => {
             };
         
             function closeIframe() {
-                const container = $('#game-container');
-                const iframe = document.getElementById('break-iframe');
-                const overlay = $('#iframe-overlay');
-                
-                // iframeが存在すれば削除
-                if (iframe) {
-                    iframe.remove();
-                }
-                
-                overlay.style.display = 'none';
-                // ▼▼▼ 追加: 外部タブが開かれていれば閉じる ▼▼▼
-                if (externalWindow && !externalWindow.closed) {
-                    externalWindow.close();
-                    externalWindow = null;
-                }
-            };
+    const container = $('#game-container');
+    const iframe = document.getElementById('break-iframe');
+    const overlay = $('#iframe-overlay');
+    
+    if (iframe) {
+        iframe.remove();
+    }
+    
+    overlay.style.display = 'none';
+
+    // 開いた外部タブをすべて閉じる試みを行う
+    externalWindows.forEach(win => {
+        try {
+            if (win && !win.closed) {
+                win.close();
+            }
+        } catch (e) {
+            console.warn('ウィンドウを閉じられませんでした:', e);
+        }
+    });
+    externalWindows = [];
+}
             
         // ★修正後★ 休憩アイコンをレンダリングする関数
         // ↓↓↓ 既存の renderBreakIcons をこのコードに置き換えてください ↓↓↓
