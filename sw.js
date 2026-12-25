@@ -1,13 +1,13 @@
 // sw.js
 
 let focusTimerTimeout = null; // 集中モード専用のタイマー
-let questTimerTimeout = null; // クエスト専用のタイマー
+let questTimerTimeouts = [];  // ★変更: クエスト用のタイマーを複数持てる配列にする
 
 // 全通知共通のタグ名
 const NOTIFICATION_TAG = 'study-quest-notification';
 
-// ★修正: バージョンを v4 に上げて新しいSWを確実に適用
-const CACHE_NAME = 'study-quest-cache-v4';
+// ★変更: キャッシュバージョンを v5 に上げて新しいSWを適用させる
+const CACHE_NAME = 'study-quest-cache-v5';
 
 // ★修正: オフライン起動に必須のファイル（フォント・外部CDNを追加）
 const urlsToCache = [
@@ -100,36 +100,62 @@ self.addEventListener('message', event => {
       clearTimeout(focusTimerTimeout);
       focusTimerTimeout = null;
     }
-  } else if (command === 'questTimer_start') {
+} else if (command === 'questTimer_start') {
     const { timeLeft, title, body } = event.data;
-    if (questTimerTimeout) clearTimeout(questTimerTimeout);
+    // 既存のクエスト予約をすべてクリア
+    questTimerTimeouts.forEach(id => clearTimeout(id));
+    questTimerTimeouts = [];
+
     event.waitUntil(
       new Promise(resolve => {
-        questTimerTimeout = setTimeout(() => {
+        const tId = setTimeout(() => {
           self.registration.showNotification(title, {
             body: body,
             tag: NOTIFICATION_TAG,
-            icon: 'https://placehold.co/180x180/4f46e5/ffffff?text=Q',
+            icon: './SQ_logo.png',
             renotify: true
-          }).then(() => {
-            questTimerTimeout = null;
-            resolve();
-          });
+          }).then(resolve);
         }, timeLeft * 1000);
+        questTimerTimeouts.push(tId);
       })
     );
-  } else if (command === 'questTimer_stop') {
-    if (questTimerTimeout) {
-      clearTimeout(questTimerTimeout);
-      questTimerTimeout = null;
+
+  // ▼▼▼ 追加: 複数の通知（休憩終了＋超過ペナルティ警告）を一括予約するコマンド ▼▼▼
+  } else if (command === 'questAlerts_schedule') {
+    const { alerts } = event.data; // [{ delay: 秒数, title: '...', body: '...' }, ...]
+    // 既存のクエスト予約をすべてクリア
+    questTimerTimeouts.forEach(id => clearTimeout(id));
+    questTimerTimeouts = [];
+
+    if (Array.isArray(alerts) && alerts.length > 0) {
+      const promises = alerts.map(alert => {
+        return new Promise(resolve => {
+          const tId = setTimeout(() => {
+            self.registration.showNotification(alert.title, {
+              body: alert.body,
+              tag: NOTIFICATION_TAG,
+              icon: './SQ_logo.png',
+              renotify: true
+            }).then(resolve);
+          }, alert.delay * 1000);
+          questTimerTimeouts.push(tId);
+        });
+      });
+      event.waitUntil(Promise.all(promises));
     }
+
+  } else if (command === 'questTimer_stop') {
+    // 予約されているクエスト関連の通知をすべてキャンセル
+    questTimerTimeouts.forEach(id => clearTimeout(id));
+    questTimerTimeouts = [];
+
   } else if (command === 'showQuestNotification') {
     const { title, body } = event.data;
     event.waitUntil(
       self.registration.showNotification(title, {
         body: body,
         tag: NOTIFICATION_TAG,
-        icon: 'https://placehold.co/180x180/4f46e5/ffffff?text=Q',
+        icon: './SQ_logo.png',
         renotify: true
       })
     );
