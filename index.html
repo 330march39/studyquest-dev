@@ -7590,6 +7590,51 @@ $$('.tab-btn').forEach(btn => btn.addEventListener('click', e => {
             }
         }
 
+        // ▼▼▼ 追加: 休憩終了と超過ペナルティ警告を一括予約する関数 ▼▼▼
+        function sendQuestBreakAlarms(durationInSeconds, currentLp, hasNextSection) {
+            if (Notification.permission !== "granted" || !navigator.serviceWorker.controller) return;
+
+            const alerts = [];
+
+            // 1. 終了30秒前の予告（休憩が45秒以上ある場合のみ）
+            if (durationInSeconds >= 45) {
+                alerts.push({
+                    delay: durationInSeconds - 30,
+                    title: '⏱まもなく休憩終了',
+                    body: 'あと30秒で休憩が終わります。アプリに戻る準備をしましょう。'
+                });
+            }
+
+            // 2. 休憩終了ジャストの通知
+            alerts.push({
+                delay: durationInSeconds,
+                title: '☕ブレイクタイム終了',
+                body: hasNextSection
+                    ? '休憩が終わりました！1分以上遅れるとLPが没収されます。'
+                    : '休憩時間が終わりました。'
+            });
+
+            // 3. 次に学習セクションが控えている場合のみ、超過ペナルティ警告を複数予約
+            if (hasNextSection) {
+                // 超過 1分, 2分, 3分, 5分, 10分, 15分, 30分後に警告を鳴らす
+                const overMinutesList = [1, 2, 3, 5, 10, 15, 30];
+                overMinutesList.forEach(min => {
+                    const effectiveMin = Math.min(min, 30);
+                    const penalty = Math.min(effectiveMin * 100, currentLp);
+                    alerts.push({
+                        delay: durationInSeconds + (min * 60),
+                        title: `⚠️休憩時間を${min}分超過しています！`,
+                        body: `このままだと ${penalty.toLocaleString()} LP 没収されます！今すぐStudyQuestに戻ってください！`
+                    });
+                });
+            }
+
+            navigator.serviceWorker.controller.postMessage({
+                command: 'questAlerts_schedule',
+                alerts: alerts
+            });
+        }
+
         // ▼▼▼ 新規・修正: クエスト進行ロジック（確認画面付き） ▼▼▼
 
             const questTransitionView = $('#quest-transition-view');
@@ -7689,34 +7734,13 @@ $$('.tab-btn').forEach(btn => btn.addEventListener('click', e => {
 
                 if (step.type === 'section') {
                     titleEl.textContent = "Good Job!";
-                    msgEl.innerHTML = "準備ができたら<br class='hidden landscape:block'>次へ進むボタンを押してください"; // 縦画面と横画面で改行を調整
+                    msgEl.innerHTML = "準備ができたら<br class='hidden landscape:block'>次へ進むボタンを押してください";
                     iconEl.setAttribute('data-lucide', 'book-open');
                     bgIconEl.setAttribute('data-lucide', 'book-open');
                     nextTextEl.textContent = step.text;
                     
                     newStartBtn.className = "relative overflow-hidden w-full py-5 rounded-full primary-bg primary-bg-hover text-white font-bold text-lg shadow-[0_10px_40px_rgba(0,0,0,0.4)] transition-transform hover:scale-[1.02] active:scale-95 flex items-center justify-center group border border-white/20";
-
-                    // 放置監視（学習の待機中のみ）
-                    transitionTimerId = setInterval(() => {
-                        const elapsed = Math.floor((Date.now() - transitionStartTime) / 1000);
-                        const overMinutes = Math.floor(elapsed / 60);
-
-                        if (overMinutes > lastNotifiedMinutes && overMinutes >= 1) {
-                            lastNotifiedMinutes = overMinutes;
-                        
-                            const effectiveOverMinutes = Math.min(overMinutes, 30);
-                            const penalty = Math.min(effectiveOverMinutes * 100, state.profile.lp);
-                            
-                            if (Notification.permission === "granted" && navigator.serviceWorker.controller) {
-                                navigator.serviceWorker.controller.postMessage({
-                                    command: 'showQuestNotification',
-                                    title: '⚠️休憩時間を超過しています！',
-                                    body: `${overMinutes}分超過！このままだと ${penalty} LP 没収されます。早くアプリに戻ってください！`
-                                });
-                            }
-                        }
-                    }, 10000); 
-
+                    // ★ここに入っていた transitionTimerId = setInterval(...) はSW予約と重複するため削除
                 } else {
                     // ブレイクタイムの場合は「前セクションのお疲れ様メッセージ」を表示
                     if (prevStep && prevStep.type === 'section') {
@@ -7749,6 +7773,8 @@ $$('.tab-btn').forEach(btn => btn.addEventListener('click', e => {
 
                 // 「次へ進む」ボタン処理
                 newStartBtn.addEventListener('click', () => {
+                    cancelQuestAlarm(); // ★追加: ペナルティ確認モーダル表示中に追加通知が鳴らないよう即座にキャンセル
+
                     if (transitionTimerId) {
                         clearInterval(transitionTimerId);
                         transitionTimerId = null;
@@ -7992,20 +8018,23 @@ $$('.tab-btn').forEach(btn => btn.addEventListener('click', e => {
                     questBreakView.style.display = 'flex';
                     renderBreakIcons();
 
-                    // ★ここでSWに「予約」を入れています
-                    sendQuestAlarm(
+                    // ★修正: 次のステップが「学習セクション」かどうかを判定して一括予約する
+                    const nextStep = quest.plan[quest.currentIndex + 1];
+                    const hasNextSection = !!(nextStep && nextStep.type === 'section');
+
+                    sendQuestBreakAlarms(
                         currentStep.duration,
-                        '☕ブレイクタイム終了',
-                        '休憩時間が終わりました。'
+                        state.profile.lp,
+                        hasNextSection
                     );
                     
                     startQuestTimer(
                         currentStep.duration,
                         (timeLeft) => {
                             breakTimerEl.textContent = formatTime(timeLeft);
-                            // 残り30秒の通知は「予約」していないので、ここから送ってもOK（重複しない）
                             if (timeLeft === 30) {
-                                showQuestNotification('⏱まもなく休憩終了', '30秒後に終了します。');
+                                // 通知自体はSWの予約に任せ、画面内トーストのみ表示
+                                showToast('30秒後に休憩が終了します');
                             }
                         },
                         () => {
@@ -9951,6 +9980,9 @@ const checkQuestResume = () => {
                     questSectionView.style.display = 'none';
                     questBreakView.style.display = 'flex';
                     renderBreakIcons();
+                    const nextStep = quest.plan[quest.currentIndex + 1];
+                    const hasNextSection = !!(nextStep && nextStep.type === 'section');
+                    sendQuestBreakAlarms(timeLeft, state.profile.lp, hasNextSection);
                     
                     startQuestTimer(
                         timeLeft,
