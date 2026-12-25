@@ -1968,7 +1968,7 @@ html.global-bg-light .text-xs.font-bold.uppercase.tracking-wider {
 
                 <div class="w-full bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm">
                     <label class="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wider">Target ID</label>
-                    <input type="text" id="migration-target-id" class="w-full text-center text-3xl font-mono font-bold bg-gray-100 dark:bg-gray-900 border-b-2 border-gray-300 dark:border-gray-700 focus:border-indigo-500 focus:outline-none py-2 tracking-widest uppercase rounded-t-md transition-colors" placeholder="XXXX">
+                    <input type="text" id="migration-target-id" class="w-full text-center text-3xl font-mono font-bold bg-gray-100 dark:bg-gray-900 border-b-2 border-gray-300 dark:border-gray-700 focus:border-indigo-500 focus:outline-none py-2 tracking-widest uppercase rounded-t-md transition-colors" placeholder="XXXXXXXX">
                 </div>
 
                 <div id="migration-sender-error" class="hidden w-full bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 p-3 rounded-lg text-sm flex items-center justify-center">
@@ -3601,13 +3601,15 @@ html.global-bg-light .text-xs.font-bold.uppercase.tracking-wider {
             let homeTaskListEl, newTaskInput, newTaskNumberEl;
 
             let quest = {
-                plan: [], // { id, type: 'section' | 'break', text?, duration }
-                active: false,
-                currentIndex: -1,
-                timerInterval: null,
-                timeLeft: 0,
-                breakWindow: null
-            };
+    plan: [],
+    active: false,
+    isTransitioning: false, // ★追加
+    currentIndex: -1,
+    timerInterval: null,
+    timeLeft: 0,
+    accumulatedLp: 0, // ★明示的に初期化
+    breakWindow: null
+};
 
             // --- スワイプ制御クラス（完全版：ウィンドウ監視対応） ---
             class SwipeHandler {
@@ -4809,27 +4811,23 @@ const controlScreenOrientation = async (mode) => {
                                     if (targetTab) targetTab.click();
                                 } 
                                 else if (type === 'item') {
-                                    // ■ ストア経由でアイテム詳細を開く (例: item:game:just100)
-                                    const category = parts[1]; // game, theme, background, music
-                                    const itemId = parts[2];
-                                    
-                                    // 1. ストア画面を開く
-                                    if (typeof statusPage !== 'undefined') {
-                                        statusPage.open();
-                                        
-                                        // 2. 該当のタブ(ゲーム等)を選択状態にする
-                                        // (DOMが描画された直後にクリックイベントを発火させる)
-                                        const targetTab = document.querySelector(`.status-tab-btn[data-target="${category}"]`);
-                                        if (targetTab) {
-                                            targetTab.click();
-                                        }
+    const category = parts[1];
+    const itemId = parts[2];
 
-                                        // 3. 詳細画面を開く
-                                        if (typeof openItemDetailScreen === 'function') {
-                                            openItemDetailScreen(itemId, category);
-                                        }
-                                    }
-                                }
+    if (typeof statusPage !== 'undefined') {
+        statusPage.open();
+
+        const targetTab = document.querySelector(`.status-tab-btn[data-target="${category}"]`);
+        if (targetTab) {
+            targetTab.click();
+        }
+
+        // ★修正: itemIdが指定されている場合のみ詳細画面を開く
+        if (itemId && typeof openItemDetailScreen === 'function') {
+            openItemDetailScreen(itemId, category);
+        }
+    }
+}
                                 else if (type === 'action') {
                                     // ■ 特定のアクションを実行 (例: action:feedback)
                                     const actionType = parts[1];
@@ -7681,6 +7679,7 @@ $$('.tab-btn').forEach(btn => btn.addEventListener('click', e => {
 
             // トランジション（待機）画面を表示
             function showTransitionScreen(step) {
+                quest.isTransitioning = true; // ★追加
                 questTransitionView.style.display = 'flex'; 
                 
                 // リフロー強制してフェードイン開始
@@ -7938,6 +7937,7 @@ $$('.tab-btn').forEach(btn => btn.addEventListener('click', e => {
 
             // 実際のタイマー画面を表示して開始
             function executeQuestStep(currentStep) {
+                quest.isTransitioning = false; // ★追加
                 cancelQuestAlarm();
 
                 // ★追加: 実際にタイマーが動くタイミングで正確な開始時刻を保存
@@ -8120,68 +8120,83 @@ $$('.tab-btn').forEach(btn => btn.addEventListener('click', e => {
 
         // クエストを終了する関数
         function endQuest(completed = false) {
-            state.savedQuest = null;
-            saveState();
-            stopBGM();
-            clearInterval(quest.timerInterval);
-            quest.timerInterval = null; 
+    state.savedQuest = null;
+    saveState();
+    stopBGM();
+    clearInterval(quest.timerInterval);
+    quest.timerInterval = null;
 
-            cancelQuestAlarm();
-            if (!completed && quest.currentIndex >= 0 && quest.currentIndex < quest.plan.length) {
-                const currentStep = quest.plan[quest.currentIndex];
-                if (currentStep.type === 'section') {
-                    const elapsed = currentStep.duration - quest.timeLeft; 
-                    if (elapsed >= 60) { // ★60秒以上のみ
-                        const sTitle = `クエスト: ${currentStep.text} (中断)`;
-                        const sId = recordSession(sTitle, elapsed);
-                        
-                        const earnedLP = Math.floor(elapsed / 60) * 10;
-                        addLP(earnedLP, 'クエスト（中断）', false, { title: sTitle, duration: elapsed, sessionId: sId });
-                        state.focus.totalTime += elapsed;
-                        showToast(`セクションの ${formatTime(elapsed)} を記録しました`);
+    if (transitionTimerId) {
+        clearInterval(transitionTimerId);
+        transitionTimerId = null;
+    }
 
-                        // ★追加: 獲得LPをポップアップ用にストック
-                        quest.accumulatedLp = (quest.accumulatedLp || 0) + earnedLP;
-                    } else if (elapsed > 0) {
-                        showToast('1分未満のため記録されませんでした');
-                    }
-                    // ★追加: 残り時間を更新（中断再開用）
-                    currentStep.duration = Math.ceil(quest.timeLeft / 60) * 60;
-                    if (currentStep.duration < 60) currentStep.duration = 60; // 最低1分は残す
-                }
-            }
-            
-            // ★追加: 既に行ったセクションをリストから削除
-            if (quest.currentIndex > 0) {
-                quest.plan.splice(0, quest.currentIndex);
-                quest.currentIndex = 0;
-            }
-            if (completed) {
-                quest.plan = []; // 全て完了した場合は空にする
-            }
+    cancelQuestAlarm();
 
-            saveState();
-            renderQuestPlan(); // 裏のリストも即座に更新
+    // ★修正: トランジション待機中でない場合のみ中断記録を行う
+    if (!completed && !quest.isTransitioning && quest.currentIndex >= 0 && quest.currentIndex < quest.plan.length) {
+        const currentStep = quest.plan[quest.currentIndex];
+        if (currentStep.type === 'section') {
+            const elapsed = currentStep.duration - quest.timeLeft;
+            if (elapsed >= 60) {
+                const sTitle = `クエスト: ${currentStep.text} (中断)`;
+                const sId = recordSession(sTitle, elapsed);
 
-            quest.active = false;
-            questActiveScreen.style.display = 'none';
+                const earnedLP = Math.floor(elapsed / 60) * 10;
+                addLP(earnedLP, 'クエスト（中断）', false, { title: sTitle, duration: elapsed, sessionId: sId });
+                state.focus.totalTime += elapsed;
+                showToast(`セクションの ${formatTime(elapsed)} を記録しました`);
 
-            $('header').style.display = 'flex';$('nav').style.display = '';
-            document.body.style.overflow = 'auto';
-            closeIframe();
-            
-            controlScreenOrientation('default');
-            document.body.classList.remove('is-quest-mode');
-            
-            // ▼▼▼ 修正: 中断時でもLP獲得があればポップアップを出す ▼▼▼
-            if ((quest.accumulatedLp || 0) > 0) {
-                const reason = completed ? 'クエスト完了' : 'クエスト中断';
-                showLpPopup(quest.accumulatedLp, reason);
+                quest.accumulatedLp = (quest.accumulatedLp || 0) + earnedLP;
+            } else if (elapsed > 0) {
+                showToast('1分未満のため記録されませんでした');
             }
-            if (completed) {
-                showToast('クエスト完了！お疲れ様でした！');
-            }
-        };
+            currentStep.duration = Math.max(60, Math.ceil(quest.timeLeft / 60) * 60);
+        }
+    }
+
+    if (quest.currentIndex > 0) {
+        quest.plan.splice(0, quest.currentIndex);
+        quest.currentIndex = 0;
+    }
+    if (completed) {
+        quest.plan = [];
+    }
+
+    saveState();
+    renderQuestPlan();
+
+    quest.active = false;
+    quest.isTransitioning = false; // ★追加
+
+    // ★追加: トランジション画面・延長モーダルも確実に閉じる
+    questTransitionView.style.display = 'none';
+    questTransitionView.classList.remove('opacity-100');
+    const extendModal = $('#extend-popup-modal');
+    if (extendModal) {
+        extendModal.classList.add('hidden', 'opacity-0');
+        extendModal.classList.remove('opacity-100');
+    }
+
+    questActiveScreen.style.display = 'none';
+
+    $('header').style.display = 'flex';
+    $('nav').style.display = '';
+    document.body.style.overflow = 'auto';
+    closeIframe();
+
+    controlScreenOrientation('default');
+    document.body.classList.remove('is-quest-mode');
+
+    if ((quest.accumulatedLp || 0) > 0) {
+        const reason = completed ? 'クエスト完了' : 'クエスト中断';
+        showLpPopup(quest.accumulatedLp, reason);
+    }
+    quest.accumulatedLp = 0; // ★リセット
+    if (completed) {
+        showToast('クエスト完了！お疲れ様でした！');
+    }
+}
 
         // 休憩用iframeを開く関数（修正版：フリーズ対策・権限強化）
             function openIframe(url) {
@@ -8574,18 +8589,28 @@ const breakSettingsPage = new SubPage('break-settings-screen', {
                 const timeLeft = state.focus.duration - elapsed;
         
                 if (timeLeft <= 0) {
-                    // 復元時にはタイマーが既に終了している場合
-                    showToast('アプリを閉じている間にタイマーが終了しました');
-                    new Notification('StudyQuest', { body: '集中タイマーが終了していました。' }); // 通知も出す
-                    recordSession('タイマー', state.focus.duration);
-                    addLP(Math.floor(state.focus.duration / 60) * 10, 'タイマー');
-                    resetTimerUI();
-                    // 状態をクリア
-                    state.focus.isRunning = false;
-                    state.focus.startTime = null;
-                    saveState();
-                    setTimer(1800); // 次のためにリセット
-                } else {
+    showToast('アプリを閉じている間にタイマーが終了しました');
+    // ★修正: SW経由で安全に通知を送る（直接 new Notification() を呼ばない）
+    if ('Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker?.controller) {
+        navigator.serviceWorker.controller.postMessage({
+            command: 'showQuestNotification',
+            title: 'StudyQuest',
+            body: '集中タイマーが終了していました。'
+        });
+    }
+    const sId = recordSession('タイマー', state.focus.duration);
+    addLP(Math.floor(state.focus.duration / 60) * 10, 'タイマー', true, {
+        title: 'タイマー',
+        duration: state.focus.duration,
+        sessionId: sId
+    });
+    state.focus.totalTime += state.focus.duration;
+    resetTimerUI();
+    state.focus.isRunning = false;
+    state.focus.startTime = null;
+    saveState();
+    setTimer(1800);
+}else {
                     // タイマーを復元
                     focusTimer.timeLeft = timeLeft;
                     focusTimer.defaultTime = state.focus.duration;
@@ -9689,78 +9714,152 @@ const breakSettingsPage = new SubPage('break-settings-screen', {
                 showMigrationView('migration-sender-view');
             });
 
-            // 確認画面：実行（送信）
-            $('#migration-confirm-yes-btn').addEventListener('click', () => {
-                // 処理中画面へ
-                showMigrationView('migration-complete-view');
-                $('#migration-complete-title').textContent = "送信中...";
-                $('#migration-complete-msg').textContent = "データを転送しています";
+            // 受信データの安全性を検証するヘルパー関数
+function validateAndSanitizeMigratedState(data) {
+    if (!data || typeof data !== 'object') return null;
+    if (!data.profile || !data.user || typeof data.profile.lp !== 'number') return null;
 
-                const dataToSend = JSON.stringify(state);
-                conn.send(dataToSend);
-                
-                // 送信完了演出
-                setTimeout(() => {
-                    $('#migration-spinner').classList.add('hidden');
-                    $('#migration-success-icon').classList.remove('hidden');
-                    $('#migration-complete-title').textContent = "送信完了";
-                    $('#migration-complete-msg').textContent = "アプリを初期化します...";
-                    
-                    setTimeout(() => {
-                        localStorage.removeItem('quizAppUltimateV8');
-                        location.reload();
-                    }, 2000);
-                }, 1000);
-            });
+    // breakIconsに不正なURL(javascript:等)が含まれていないか検査
+    if (Array.isArray(data.breakIcons)) {
+        data.breakIcons = data.breakIcons.filter(icon =>
+            icon && typeof icon.url === 'string' && /^https:\/\//i.test(icon.url)
+        );
+    }
+    return data;
+}
 
-            function initPeerReceiver() {
-                const myPeerId = Math.random().toString(36).substring(2, 6).toUpperCase(); 
-                
-                peer = new Peer(myPeerId);
-                
-                peer.on('open', (id) => {
-                    $('#migration-my-id').textContent = id;
-                    $('#migration-status-receive').textContent = "接続待機中...";
-                    $('#migration-receiver-indicator').className = "w-2 h-2 bg-yellow-500 rounded-full animate-ping";
-                    $('#migration-receiver-status-box').className = "flex items-center space-x-2 text-yellow-500 bg-yellow-50 dark:bg-yellow-900/20 px-4 py-2 rounded-full transition-colors";
-                });
-                
-                peer.on('connection', (c) => {
-                    $('#migration-status-receive').textContent = "データ受信中...";
-                    $('#migration-receiver-indicator').className = "w-2 h-2 bg-green-500 rounded-full animate-bounce";
-                    $('#migration-receiver-status-box').className = "flex items-center space-x-2 text-green-500 bg-green-50 dark:bg-green-900/20 px-4 py-2 rounded-full transition-colors";
-                    
-                    c.on('data', (data) => {
-                        try {
-                            const receivedState = JSON.parse(data);
-                            if(receivedState.profile && receivedState.user) {
-                                // 受信完了画面へ
-                                showMigrationView('migration-complete-view');
-                                $('#migration-spinner').classList.add('hidden');
-                                $('#migration-success-icon').classList.remove('hidden');
-                                $('#migration-complete-title').textContent = "引継ぎ完了！";
-                                $('#migration-complete-msg').textContent = "アプリを再起動します...";
+// 確認画面：実行（送信側）
+$('#migration-confirm-yes-btn').addEventListener('click', () => {
+    if (!conn || !conn.open) {
+        showSenderError('接続が切断されました。もう一度接続してください。');
+        showMigrationView('migration-sender-view');
+        return;
+    }
 
-                                localStorage.setItem('quizAppUltimateV8', data);
-                                setTimeout(() => location.reload(), 2000);
-                            }
-                        } catch(e) {
-                            console.error(e);
-                            alert('データ破損エラー'); // ここだけは致命的なのでalertでOK（あるいはエラー画面を作る）
-                            showMigrationView('migration-step-1');
-                        }
-                    });
-                });
-                
-                peer.on('error', (err) => {
-                     if(err.type === 'unavailable-id') {
-                         initPeerReceiver(); 
-                     } else {
-                         $('#migration-status-receive').textContent = "エラー: " + err.type;
-                         $('#migration-receiver-indicator').className = "w-2 h-2 bg-red-500 rounded-full";
-                     }
-                });
+    showMigrationView('migration-complete-view');
+    $('#migration-spinner').classList.remove('hidden');
+    $('#migration-success-icon').classList.add('hidden');
+    $('#migration-complete-title').textContent = '送信中...';
+    $('#migration-complete-msg').textContent = '新しいスマホで承認されるのを待っています';
+
+    let isDone = false;
+
+    // タイムアウト安全弁（60秒応答がなければ元に戻し、データは消さない）
+    const ackTimeout = setTimeout(() => {
+        if (!isDone) {
+            isDone = true;
+            showMigrationView('migration-sender-view');
+            showSenderError('相手端末からの完了応答がありませんでした。データは保持されています。');
+        }
+    }, 60000);
+
+    // ★重要: 受信側からの保存完了(ACK)を受け取ってから初めて初期化する
+    conn.on('data', (msg) => {
+        if (isDone) return;
+        if (msg === 'ACK_SAVED') {
+            isDone = true;
+            clearTimeout(ackTimeout);
+            $('#migration-spinner').classList.add('hidden');
+            $('#migration-success-icon').classList.remove('hidden');
+            $('#migration-complete-title').textContent = '送信完了';
+            $('#migration-complete-msg').textContent = 'アプリを初期化します...';
+
+            setTimeout(() => {
+                localStorage.removeItem('quizAppUltimateV8');
+                location.reload();
+            }, 2000);
+        } else if (msg === 'REJECTED') {
+            isDone = true;
+            clearTimeout(ackTimeout);
+            showMigrationView('migration-sender-view');
+            showSenderError('相手端末でデータ受信がキャンセルされました。');
+        }
+    });
+
+    conn.send(JSON.stringify(state));
+});
+
+// 安全な8文字ランダムID生成（紛らわしい 0/O, 1/I を除外）
+function generateSecurePeerId(length = 8) {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const array = new Uint32Array(length);
+    crypto.getRandomValues(array);
+    return Array.from(array, x => chars[x % chars.length]).join('');
+}
+
+function initPeerReceiver() {
+    const myPeerId = generateSecurePeerId(8); // ★4文字→8文字に強化
+
+    peer = new Peer(myPeerId);
+
+    peer.on('open', (id) => {
+        // 読みやすいよう4文字-4文字で表示（入力側はハイフン有無どちらでも通るように）
+        $('#migration-my-id').textContent = id;
+        $('#migration-status-receive').textContent = '接続待機中...';
+        $('#migration-receiver-indicator').className = 'w-2 h-2 bg-yellow-500 rounded-full animate-ping';
+        $('#migration-receiver-status-box').className = 'flex items-center space-x-2 text-yellow-500 bg-yellow-50 dark:bg-yellow-900/20 px-4 py-2 rounded-full transition-colors';
+    });
+
+    peer.on('connection', (c) => {
+        $('#migration-status-receive').textContent = 'データ受信中...';
+        $('#migration-receiver-indicator').className = 'w-2 h-2 bg-green-500 rounded-full animate-bounce';
+        $('#migration-receiver-status-box').className = 'flex items-center space-x-2 text-green-500 bg-green-50 dark:bg-green-900/20 px-4 py-2 rounded-full transition-colors';
+
+        c.on('data', (data) => {
+            try {
+                const parsed = JSON.parse(data);
+                const safeState = validateAndSanitizeMigratedState(parsed);
+                if (!safeState) {
+                    throw new Error('Invalid state structure');
+                }
+
+                // ★重要: いきなり上書きせず、受信側にも確認モーダルを表示
+                const userName = escapeHTML(safeState.user.name || '不明');
+                const lpAmount = Number(safeState.profile.lp || 0).toLocaleString();
+
+                openGeneralConfirm(
+                    'データを受信しました',
+                    `ユーザー名: ${userName}\n所持LP: ${lpAmount} LP\n\nこのデータで現在の端末を上書きしますか？`,
+                    'download-cloud',
+                    '上書きして引き継ぐ',
+                    'primary-bg',
+                    () => {
+                        localStorage.setItem('quizAppUltimateV8', JSON.stringify(safeState));
+                        c.send('ACK_SAVED'); // ★送信側へ保存完了を通知
+
+                        showMigrationView('migration-complete-view');
+                        $('#migration-spinner').classList.add('hidden');
+                        $('#migration-success-icon').classList.remove('hidden');
+                        $('#migration-complete-title').textContent = '引継ぎ完了！';
+                        $('#migration-complete-msg').textContent = 'アプリを再起動します...';
+
+                        setTimeout(() => location.reload(), 2000);
+                    },
+                    '拒否する',
+                    () => {
+                        c.send('REJECTED');
+                        c.close();
+                        $('#migration-status-receive').textContent = '接続待機中...';
+                    }
+                );
+            } catch (e) {
+                console.error(e);
+                c.send('REJECTED');
+                showToast('受信データが破損しているため中断しました', 'error');
+                showMigrationView('migration-step-1');
             }
+        });
+    });
+
+    peer.on('error', (err) => {
+        if (err.type === 'unavailable-id') {
+            initPeerReceiver();
+        } else {
+            $('#migration-status-receive').textContent = 'エラー: ' + err.type;
+            $('#migration-receiver-indicator').className = 'w-2 h-2 bg-red-500 rounded-full';
+        }
+    });
+}
 
             const checkUserRegistration = () => {
                 const appContainer = document.getElementById('app-container');
@@ -9802,61 +9901,64 @@ const breakSettingsPage = new SubPage('break-settings-screen', {
             // ★新規追加: クエストの復元チェック関数
             // --- クエスト復元チェック (汎用モーダル版) ---
 const checkQuestResume = () => {
-            if (state.savedQuest && state.savedQuest.active) {
-                openGeneralConfirm(
-                    'クエストを再開しますか？',
-                    '中断されたクエストデータがあります。\n前回の続きから再開しますか？',
-                    'rotate-ccw', 
-                    '再開する',   
-                    'primary-bg', 
-                    () => { 
-                        resumeQuestProcess();
-                        showToast('クエストを再開しました', 'quest');
-                    },
-                    '破棄して終了', 
-                    () => { 
-                        const saved = state.savedQuest;
-                        const currentStep = saved.plan[saved.currentIndex];
-                        
-                        const now = Date.now();
-                        const elapsedSeconds = Math.floor((now - saved.startTime) / 1000);
-                        const actualDuration = Math.min(elapsedSeconds, currentStep.duration);
+    if (state.savedQuest && state.savedQuest.active) {
+        openGeneralConfirm(
+            'クエストを再開しますか？',
+            '中断されたクエストデータがあります。\n前回の続きから再開しますか？',
+            'rotate-ccw',
+            '再開する',
+            'primary-bg',
+            () => {
+                resumeQuestProcess();
+                showToast('クエストを再開しました', 'quest');
+            },
+            '破棄して終了',
+            () => {
+                const saved = state.savedQuest;
+                // ★修正: saved.planをquest.planに復元してから操作する
+                quest.plan = Array.isArray(saved.plan) ? [...saved.plan] : [];
+                const currentStep = quest.plan[saved.currentIndex];
 
-                        let earnedLP = 0; // ★追加
+                let earnedLP = 0;
 
-                        if (currentStep.type === 'section' && actualDuration >= 60) { // ★60秒以上のみ
-                            const statusText = (elapsedSeconds >= currentStep.duration) ? '(不在中完了)' : '(中断)';
-                            const sId = recordSession(currentStep.text + statusText, actualDuration);
-                            earnedLP = Math.floor(actualDuration / 60) * 10;
-                            addLP(earnedLP, 'クエスト終了', false, {title: currentStep.text + statusText, duration: actualDuration, sessionId: sId});
-                        }
+                if (currentStep) {
+                    const now = Date.now();
+                    const elapsedSeconds = Math.max(0, Math.floor((now - saved.startTime) / 1000));
+                    const actualDuration = Math.min(elapsedSeconds, currentStep.duration);
 
-                        // ★既に行ったセクションを削除
-                        if (saved.currentIndex > 0) {
-                            quest.plan.splice(0, saved.currentIndex);
-                        }
-                        // このステップも終わっていた場合はさらに消す
+                    if (currentStep.type === 'section' && actualDuration >= 60) {
+                        const statusText = (elapsedSeconds >= currentStep.duration) ? '(不在中完了)' : '(中断)';
+                        const sTitle = `クエスト: ${currentStep.text} ${statusText}`;
+                        const sId = recordSession(sTitle, actualDuration);
+                        earnedLP = Math.floor(actualDuration / 60) * 10;
+                        addLP(earnedLP, 'クエスト終了', false, { title: sTitle, duration: actualDuration, sessionId: sId });
+                    }
+
+                    // 既に行ったステップを削除
+                    if (saved.currentIndex > 0) {
+                        quest.plan.splice(0, saved.currentIndex);
+                    }
+                    if (quest.plan.length > 0) {
                         if (elapsedSeconds >= currentStep.duration && currentStep.type === 'section') {
                             quest.plan.shift();
                         } else if (currentStep.type === 'section') {
-                            // 中断なら残り時間を保存
-                            quest.plan[0].duration = Math.ceil((quest.plan[0].duration - actualDuration) / 60) * 60;
-                            if (quest.plan[0].duration < 60) quest.plan[0].duration = 60;
-                        }
-                        
-                        state.savedQuest = null;
-                        saveState();
-                        renderQuestPlan();
-                        showToast('クエストを破棄しました', 'info');
-
-                        // ★追加: 破棄時にLP獲得があればポップアップ表示
-                        if (earnedLP > 0) {
-                            showLpPopup(earnedLP, 'クエスト終了');
+                            quest.plan[0].duration = Math.max(60, Math.ceil((quest.plan[0].duration - actualDuration) / 60) * 60);
                         }
                     }
-                );
+                }
+
+                state.savedQuest = null;
+                saveState();
+                renderQuestPlan();
+                showToast('クエストを破棄しました', 'info');
+
+                if (earnedLP > 0) {
+                    showLpPopup(earnedLP, 'クエスト終了');
+                }
             }
-        };
+        );
+    }
+};
 
             // ★新規追加: クエスト復元実行プロセス
             const resumeQuestProcess = () => {
