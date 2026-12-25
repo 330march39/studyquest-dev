@@ -3304,7 +3304,7 @@ html.global-bg-light .text-xs.font-bold.uppercase.tracking-wider {
                     { id: 'sekaishi_8', title: "世界史⑧～近代ヨーロッパ・アメリカ世界の成立～", subject: "世界史", genre: "中学", tags: ['JHS','sekaishi'], url: "https://docs.google.com/forms/d/e/1FAIpQLScc8W1VWjXOuDIkM_WpE7EjsdabRAsVSTDWnnCuQyMRidE4sw/viewform?usp=pp_url" },
                     { id: 'sekaishi_9', title: "世界史⑨～欧米における近代国民国家の発展～", subject: "世界史", genre: "中学", tags: ['JHS','sekaishi'], url: "https://docs.google.com/forms/d/e/1FAIpQLSfLZF5ahXuPQIH9keVh3KHXoEhpsiwHrYd28JKkmAB-vD5j5Q/viewform?usp=pp_url" },
                     { id: 'sekaishi_10', title: "世界史⑩～欧米における近代国民国家の発展～", subject: "世界史", genre: "中学", tags: ['JHS','sekaishi'], url: "https://docs.google.com/forms/d/e/1FAIpQLSc_os-ky5jgDHTA6dq3_E1MA_22QXhrlh5H4pNGHyCOgRzXDA/viewform?usp=pp_url" },
-                    { id: 'sekaishi_11', title: "世界史⑪～帝国主義とアジアの民族運動～", subject: "世界史", genre: "中学", tags: ['JHS','sekaishi'], url: "https://docs.google.com/forms/d/e/1FAIpQLSfLZF5ahXuPQIH9keVh3KHXoEhpsiwHrYd28JKkmAB-vD5j5Q/viewform?usp=pp_url" },
+                    { id: 'sekaishi_11', title: "世界史⑪～帝国主義とアジアの民族運動～", subject: "世界史", genre: "中学", tags: ['JHS','sekaishi'], url: "https://docs.google.com/forms/d/e/1FAIpQLSfUWvnIbPf11Zpx8vc6omUBGUcUisgt_JJPOIMffbgorEQq7g/viewform" },
                     { id: 'sekaishi_12', title: "世界史⑫～帝国主義とアジアの民族運動～", subject: "世界史", genre: "中学", tags: ['JHS','sekaishi'], url: "https://docs.google.com/forms/d/e/1FAIpQLSfrvx1Zsl68eZbIiT0t_qUfkxwNaUiJCBaE4fjnSDYZbJAG8A/viewform?usp=pp_url" },
                     { id: 'sekaishi_13', title: "世界史⑬～第一次世界大戦とロシア革命～", subject: "世界史", genre: "中学", tags: ['JHS','sekaishi'], url: "https://docs.google.com/forms/d/e/1FAIpQLSc1i_7o0tDPfOIJAI1Xx5CdZTLwc1KCVEP3LQzJZ_YtiDssVg/viewform?usp=pp_url" },
                     { id: 'sekaishi_14', title: "世界史⑭～ヴェルサイユ体制下の欧米諸国～", subject: "世界史", genre: "中学", tags: ['JHS','sekaishi'], url: "https://docs.google.com/forms/d/e/1FAIpQLSc7OFGo1FNxJ_z22CjMd649sP_l0mpdRsZg_P8JPbFD637msQ/viewform?usp=pp_url" },
@@ -4213,11 +4213,15 @@ html.global-bg-light .text-xs.font-bold.uppercase.tracking-wider {
                 // --- ▲▲▲ 修正ここまで ▲▲▲ ---
 
                 // 3. ログインボーナス処理 (元のロジックをそのまま流用)
-                if(state.user.isRegistered && state.lastLogin !== new Date().toDateString()){
-                    addLP(300, 'ログインボーナス', true);
-                    state.lastLogin = new Date().toDateString();
-                    saveState();
-                }
+                if (state.user.isRegistered && state.lastLogin !== new Date().toDateString()) {
+    addLP(300, 'ログインボーナス', false); // ★一旦ポップアップなしで加算
+    state.lastLogin = new Date().toDateString();
+    saveState();
+    // ★スプラッシュが消えた直後(2.7秒後)にポップアップ表示
+    setTimeout(() => {
+        showLpPopup(300, 'ログインボーナス');
+    }, 2700);
+}
 
                 // 4. 今日の予定リセット処理
                 const today = new Date().toDateString();
